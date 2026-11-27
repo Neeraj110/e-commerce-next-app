@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from "next/server";
+import { isValidObjectId } from "mongoose";
 import Order from "@/models/order.model";
 import Product from "@/models/product.model";
 import connectDb from "@/config/connectDb";
@@ -15,16 +16,22 @@ export async function DELETE(
     await connectDb();
     const { id } = await params;
 
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "Invalid order id" }, { status: 400 });
+    }
+
     const authSession = await getServerSession(authOptions);
 
-    if (!authSession) {
+    if (!authSession?.user?.email) {
       return NextResponse.json(
         { error: "Please login first" },
         { status: 401 }
       );
     }
 
-    const user = await User.findOne({ email: authSession.user.email }).lean();
+    const user = await User.findOne({ email: authSession.user.email })
+      .select("_id")
+      .lean();
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
@@ -38,7 +45,9 @@ export async function DELETE(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const shouldRestoreStock = ["pending", "processing"].includes(order.status);
+    // Only restore stock if it was actually deducted (paid / processing orders)
+    const shouldRestoreStock =
+      order.paymentStatus === "completed" && order.status === "processing";
 
     if (shouldRestoreStock) {
       const stockUpdates = order.items.map((item) => ({
@@ -138,10 +147,18 @@ export async function PATCH(
 
     const body = await req.json();
 
+    // Prevent mass-assignment: users may only update shippingAddress on pending orders
+    if (!body?.shippingAddress) {
+      return NextResponse.json(
+        { error: "Only shippingAddress can be updated" },
+        { status: 400 }
+      );
+    }
+
     const order = await Order.findOneAndUpdate(
-      { _id: id, user: user._id },
-      { $set: body },
-      { new: true }
+      { _id: id, user: user._id, status: "pending" },
+      { $set: { shippingAddress: body.shippingAddress } },
+      { new: true, runValidators: true }
     );
 
     if (!order) {

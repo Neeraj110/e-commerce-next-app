@@ -4,7 +4,7 @@ import connectDb from "@/config/connectDb";
 import { isValidObjectId } from "mongoose";
 import { getServerSession } from "next-auth";
 import authOptions from "@/lib/authOption";
-import { setCache, getCache, invalidateCache } from "@/lib/cache";
+import { setCache, getCache, deleteCache } from "@/lib/cache";
 
 export async function PATCH(request: NextRequest) {
   try {
@@ -28,18 +28,34 @@ export async function PATCH(request: NextRequest) {
 
     const body = await request.json();
 
+    // Whitelist updatable profile fields to prevent role/password mass-assignment
+    const updates: Record<string, unknown> = {};
+    if (typeof body.name === "string" && body.name.trim()) {
+      updates.name = body.name.trim();
+    }
+    if (Array.isArray(body.addresses)) {
+      updates.addresses = body.addresses;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json(
+        { error: "No valid fields to update" },
+        { status: 400 }
+      );
+    }
+
     const updatedUser = await User.findByIdAndUpdate(
       user._id,
-      { $set: body },
+      { $set: updates },
       { new: true, runValidators: true }
-    );
+    ).select("-password");
 
     if (!updatedUser) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     const cacheKey = `user_${session.user.email}`;
-    await invalidateCache(cacheKey);
+    await deleteCache(cacheKey);
 
     return NextResponse.json({ updatedUser }, { status: 200 });
   } catch (error: any) {
@@ -70,7 +86,7 @@ export async function DELETE(request: NextRequest) {
     await User.findByIdAndDelete(user._id);
 
     const cacheKey = `user_${session.user.email}`;
-    await invalidateCache(cacheKey);
+    await deleteCache(cacheKey);
 
     return NextResponse.json(
       { message: "User deleted successfully" },
@@ -104,6 +120,8 @@ export async function GET(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
+
+    await setCache(cacheKey, user, 300);
 
     return NextResponse.json({ user }, { status: 200 });
   } catch (error: any) {

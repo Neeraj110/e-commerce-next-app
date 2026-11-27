@@ -49,9 +49,16 @@ export async function POST(req: NextRequest) {
 
     let totalAmount = 0;
 
+    // Batch-fetch all products in a single query instead of N+1 sequential queries
+    const productIds = items.map((item) => item.product);
+    const products = await Product.find({ _id: { $in: productIds } })
+      .select("_id title price stock")
+      .lean();
+    const productMap = new Map(products.map((p) => [String(p._id), p]));
+
     // Calculate the total using server-side product data.
     for (const item of items) {
-      const product = await Product.findById(item.product);
+      const product = productMap.get(String(item.product));
 
       if (!product) {
         return NextResponse.json(
@@ -106,9 +113,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const orders = await Order.find({ user: user._id }).populate(
-      "items.product"
-    );
+    const orders = await Order.find({ user: user._id })
+      .sort({ createdAt: -1 })
+      .populate("items.product")
+      .lean();
     return NextResponse.json({ orders });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

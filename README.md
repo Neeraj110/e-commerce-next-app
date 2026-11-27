@@ -1,88 +1,95 @@
-# 🛍️ Modern E-commerce Store
+# 🛍️ Modern E-Commerce Store
 
-A full-stack e-commerce platform built with Next.js 15, TypeScript, and MongoDB. This application offers a seamless shopping experience with features like user authentication, product management, checkout, admin dashboard, order tracking, payment integrations, and AI-powered product suggestions.
+A full-stack e-commerce platform built with **Next.js 16**, **React 19**, **TypeScript**, and **MongoDB**. Features server-rendered product discovery, NextAuth authentication, Razorpay & Cash-on-Delivery checkout with transactional inventory management, Redis caching & rate limiting, and an AI shopping assistant powered by **Gemini** and **Pinecone**.
+
+---
 
 ## 🚀 Tech Stack
 
 ### Frontend
-- **Next.js 15** - React framework for server-side rendering and static site generation
-- **React 19** - Component-based UI library
-- **Tailwind CSS v4** - Utility-first CSS framework
-- **ShadCN UI** - Reusable UI components
-- **Redux Toolkit** - State management
-- **React Hook Form + Zod** - Form handling and validation
-- **Lucide Icons** - Icon library for UI elements
+- **Next.js 16 (App Router + Turbopack)** — Server Components (ISR), dynamic `robots.ts` & `sitemap.ts`
+- **React 19** — UI rendering
+- **Tailwind CSS v4 & ShadCN UI** — Styling & accessible UI primitives
+- **Redux Toolkit & RTK Query** — Client state & API caching
+- **React Hook Form + Zod** — Form & schema validation
+- **Lucide Icons & Sonner** — Icons and toast notifications
 
-### Backend
-- **Next.js API Routes** - Serverless API endpoints
-- **MongoDB + Mongoose** - NoSQL database and ORM
-- **NextAuth.js** - Authentication
-- **Cloudinary** - Image upload and management
-- **Razorpay, Stripe, PayPal** - Payment gateways
-- **Redis** - Caching for performance optimization
-- **Pinecone** - Vector database for AI product suggestions
-- **Gemini API** - AI-powered product recommendations
+### Backend & Infrastructure
+- **Next.js Route Handlers** — Serverless API endpoints
+- **MongoDB + Mongoose** — Database with compound/text indexes & atomic transactions
+- **NextAuth.js (JWT)** — Credentials, Google, and GitHub OAuth
+- **Cloudinary** — Product image storage and parallel asset cleanup
+- **Razorpay + Webhooks** — Online payments (HMAC-verified) & Cash on Delivery (COD)
+- **Redis (`ioredis`)** — Non-blocking `UNLINK` cache invalidation & sliding-window rate limiting
+- **Pinecone + Google Gemini (`@google/genai`)** — Semantic product search & AI chatbot
+
+---
 
 ## 📂 Project Structure
 
-```
+```text
 ├── src/
-│   ├── app/                 # Next.js App Router
-│   │   ├── (auth)           # Auth routes (login, register, reset password)
-│   │   ├── (dashboard)      # Admin & User dashboard
-│   │   ├── api/             # API routes for backend logic
-│   │   ├── homepage/        # Landing page
-│   │   └── layout.tsx       # Root layout
-│   │
-│   ├── components/          # Reusable UI components
-│   │   └── ui/              # ShadCN-based UI primitives
-│   │
-│   ├── config/              # DB, Cloudinary, Pinecone, & Gemini setup
-│   ├── lib/                 # Auth, cache, redis, and utilities
-│   ├── models/              # Mongoose models (User, Product, Order, etc.)
-│   ├── redux/               # State management
-│   ├── utils/               # Helper functions
-│   └── types.ts             # Global TypeScript types
-│
-├── public/                  # Static assets (logos, icons, payment images)
-├── tailwind.config.ts       # Tailwind config
-├── tsconfig.json            # TypeScript config
-├── next.config.ts           # Next.js config
-└── package.json             # Dependencies and scripts
+│   ├── app/
+│   │   ├── (auth)/              # /login, /register, /forgot-password
+│   │   ├── (dashboard)/         # /admin, /admin-auth, /checkout, /orders, /product, /profile
+│   │   ├── api/                 # Serverless API route handlers
+│   │   │   ├── admin/           # Admin analytics, dashboard, products, orders, reviews, users, index-products
+│   │   │   ├── auth/            # NextAuth [...nextauth], register, reset-password
+│   │   │   ├── cart/            # Cart CRUD
+│   │   │   ├── chatbot/         # AI assistant (Pinecone + Gemini)
+│   │   │   ├── orders/          # User order creation & history
+│   │   │   ├── payments/        # Razorpay create, verify, webhook, & COD endpoints
+│   │   │   ├── products/        # Product listing, detail, categories, latest, reviews
+│   │   │   └── user/            # Profile & addresses
+│   │   ├── chatbot/             # AI chatbot page
+│   │   ├── homepage/            # Server-rendered landing page (ISR)
+│   │   ├── layout.tsx           # Root layout
+│   │   ├── page.tsx             # Root entry (delegates to homepage RSC)
+│   │   ├── robots.ts            # Dynamic robots.txt
+│   │   └── sitemap.ts           # Dynamic XML sitemap (static + MongoDB products)
+│   ├── components/              # Reusable UI & ShadCN primitives
+│   ├── config/                  # connectDb, cloudinary, pinecone
+│   ├── lib/                     # authOption, cache, redis, rateLimiter, validations, utils
+│   ├── models/                  # Mongoose models (User, Product, Order, Cart, Review)
+│   ├── redux/                   # Store, slices, and RTK Query APIs
+│   ├── utils/                   # adminAuth, embeddings, formatting, theme, SessionProvider
+│   └── proxy.ts                 # NextAuth route protection middleware
+├── public/                      # Static assets
+├── next.config.ts               # Next.js configuration
+├── tsconfig.json                # TypeScript configuration
+└── package.json                 # Dependencies & scripts
 ```
 
-## ⚙️ Features
+---
 
-### 🧑‍💻 User Features
-- ✅ User Registration & Login with NextAuth
-- ✅ Forgot & Reset Password
-- ✅ Product Listing & Filtering by categories, price, etc.
-- ✅ Product Reviews & Ratings
-- ✅ Shopping Cart (Add, Remove, Update items)
-- ✅ Checkout with multiple payment options
-- ✅ Order Tracking & History
-- ✅ Responsive Dark/Light Mode
-- ✅ AI-Powered Product Suggestions using natural language queries
+## ⚙️ Key Features
+
+### 🧑‍💻 Customer Features
+- **Authentication:** Email/password registration & login, Google & GitHub OAuth, password reset.
+- **Product Discovery:** Server-rendered homepage (ISR), category/price/text filtering, product detail pages, and customer reviews.
+- **Shopping Cart & Checkout:** Persistent MongoDB cart with Redis caching, stock validation, and shipping address management.
+- **Payments:**
+  - **Razorpay:** Server-side order creation with pre-payment stock check, transactional verification (`/api/payments/verify`), and a server-to-server `payment.captured` / `payment.failed` webhook (`/api/payments/webhook`).
+  - **Cash on Delivery (COD):** Order creation and admin delivery verification.
+- **AI Shopping Assistant:** Semantic vector search via Pinecone + natural-language responses via Gemini (`gemini-2.0-flash`), protected by Redis sliding-window rate limiting.
 
 ### 🧑‍💼 Admin Features
-- ✅ Admin Authentication
-- ✅ Dashboard Analytics for sales and user insights
-- ✅ Product Management (Create, Read, Update, Delete)
-- ✅ Order Management (View and update order status)
-- ✅ Sales Statistics with graphical insights
+- Role-protected `/admin` dashboard & `/api/admin/*` endpoints.
+- Product CRUD with parallel Cloudinary image uploads/deletions and Pinecone vector sync.
+- Order status & tracking management, low-stock alerts, review moderation, and revenue/order analytics.
 
-### 💳 Payment Gateways
-- **Razorpay** - Cash on Delivery + Online payments
-- **Stripe** - Credit/Debit card payments
-- **PayPal** - International payment support
+### 🔒 Security & Performance
+- **Stateless JWT Auth:** `jwt` callback queries MongoDB only on initial OAuth sign-in, not on every request.
+- **Zod Validation & Mass-Assignment Protection:** Central schemas in `src/lib/validations.ts` and explicit field whitelisting on order and user updates.
+- **Atomic Stock Deduction:** Mongoose `withTransaction()` ensures stock and order status update together on payment.
+- **Redis Rate Limiting:** Sliding-window limiter (`src/lib/rateLimiter.ts`) on `/api/chatbot` and `/api/auth/register`.
+- **SEO:** Dynamic `/robots.txt` and `/sitemap.xml` via `src/app/robots.ts` and `src/app/sitemap.ts`.
 
-### 🤖 AI Product Suggestions
-- Powered by **Gemini API** for natural language processing and personalized product recommendations
-- Utilizes **Pinecone** vector database to store and query product embeddings for fast and relevant suggestions based on user input
+---
 
 ## 🔧 Environment Variables
 
-Create a `.env.local` file in the root directory with the following:
+Create a `.env` or `.env.local` file in the project root:
 
 ```env
 # Database
@@ -90,106 +97,64 @@ MONGODB_URI=<your_mongodb_connection_string>
 
 # Authentication
 NEXTAUTH_SECRET=<your_nextauth_secret>
-NEXTAUTH_URL=https://e-commerce-next-app-peach.vercel.app
+NEXTAUTH_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=<your_google_client_id>
+GOOGLE_CLIENT_SECRET=<your_google_client_secret>
+GITHUB_CLIENT_ID=<your_github_client_id>
+GITHUB_CLIENT_SECRET=<your_github_client_secret>
 
-# Cloudinary (Image Management)
+# Cloudinary
 CLOUDINARY_CLOUD_NAME=<your_cloud_name>
 CLOUDINARY_API_KEY=<your_api_key>
 CLOUDINARY_API_SECRET=<your_api_secret>
 
-# Payment Gateways
-RAZORPAY_KEY_ID=<your_key_id>
-RAZORPAY_KEY_SECRET=<your_key_secret>
+# Razorpay
+NEXT_PUBLIC_RAZORPAY_KEY_ID=<your_razorpay_key_id>
+RAZORPAY_KEY_ID=<your_razorpay_key_id>
+RAZORPAY_SECRET=<your_razorpay_key_secret>
+RAZORPAY_WEBHOOK_SECRET=<your_razorpay_webhook_secret>
 
-# Caching
-REDIS_URL=<your_redis_url>
+# Redis
+REDIS_URL=<your_redis_connection_url>
 
-# AI Features
+# AI (Pinecone & Gemini)
 PINECONE_API_KEY=<your_pinecone_api_key>
-PINECONE_INDEX_NAME=<your_pinecone_index_name>
 GEMINI_API_KEY=<your_gemini_api_key>
+
+# Optional: Canonical URL for robots.txt & sitemap.xml
+NEXT_PUBLIC_SITE_URL=https://e-commerce-next-app-peach.vercel.app
 ```
 
-## 🛠️ Installation & Setup
+> **Razorpay Webhook Setup:** In your Razorpay Dashboard → **Webhooks**, set the URL to `https://<your-domain>/api/payments/webhook`, enable `payment.captured` (and optionally `payment.failed`), and match `RAZORPAY_WEBHOOK_SECRET`.
 
-### 1️⃣ Clone the repository
-```bash
-git clone https://github.com/your-username/e-commerce-next-app.git
-cd e-commerce-next-app
-```
+---
 
-### 2️⃣ Install dependencies
+## 🛠️ Installation & Running Locally
+
 ```bash
+# 1. Install dependencies
 npm install
-```
 
-### 3️⃣ Run the development server
-```bash
+# 2. Run development server (Turbopack)
 npm run dev
-```
-App will be live at `http://localhost:3000`
 
-### 4️⃣ Build for production
-```bash
+# 3. Type-check, build, and start production server
+npx tsc --noEmit
 npm run build
 npm start
 ```
 
-## 🧩 Redux State Management
+Open `http://localhost:3000` in your browser.
 
-- **cartSlice.ts** - Manages cart operations (add, remove, update)
-- **userSlice.ts** - Stores user session and details
-- **fetchApi/** - Handles API communication with RTK Query
-- **aiSlice.ts** - Manages state for AI-powered product suggestions
-
-## 🧠 Utilities
-
-- **formatPrice.ts** - Formats prices for display
-- **debounceSearch.tsx** - Implements debounced search functionality
-- **theme-provider.tsx** - Toggles between dark and light modes
-- **adminAuth.ts** - Middleware for admin session validation
-- **aiUtils.ts** - Helper functions for Pinecone and Gemini API integration
-
-## 📊 Admin Dashboard
-
-- Displays total sales, users, and orders
-- Supports product CRUD operations
-- Manages order statuses
-- Provides graphical statistics (daily/weekly revenue)
-
-## 🧾 API Routes Overview
-
-| Route | Description |
-|-------|-------------|
-| `/api/auth/*` | Authentication (login/register/reset) |
-| `/api/products/*` | Products CRUD & categories |
-| `/api/orders/*` | Order creation & retrieval |
-| `/api/payments/*` | Payment verification & processing |
-| `/api/user/*` | User profile & address |
-| `/api/adminRoute/*` | Admin-only routes (orders, stats) |
-| `/api/ai/suggestions` | AI-powered product suggestions |
-
-## 🧑‍🎨 UI System (ShadCN)
-
-Built with ShadCN's "New York" style and TailwindCSS v4. Reusable components are located in `/components/ui`.
-
-## 📸 Screenshots
-
-> Add screenshots of the homepage, product page, cart, admin dashboard, and AI suggestion interface for a visual overview.
-
-## 🧾 License
-
-This project is licensed under the MIT License — free to use, modify, and distribute.
+---
 
 ## 👨‍💻 Author
 
 **Neeraj Gaur**  
-Frontend Developer | MERN Stack | Next.js Specialist
-
 - 📧 Email: neerajgaur8448@gmail.com
 - 🌍 [LinkedIn](https://www.linkedin.com/in/neerajgaur12)
 - 💼 [Portfolio](https://www.neerajgaur.me)
 
 ---
 
-⭐ If you find this project nice, please give it a star!
+⭐ If you find this project helpful, consider giving it a star!

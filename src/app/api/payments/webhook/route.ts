@@ -1,18 +1,3 @@
-/**
- * src/app/api/payments/webhook/route.ts
- *
- * Razorpay webhook endpoint — receives server-to-server payment events so
- * orders are fulfilled even when the user's browser tab closes after payment.
- *
- * Setup:
- *  1. In the Razorpay dashboard → Webhooks, add your URL:
- *       https://your-domain.com/api/payments/webhook
- *  2. Select the "payment.captured" event.
- *  3. Set a Webhook Secret and add it to your .env.local as RAZORPAY_WEBHOOK_SECRET.
- *
- * Security: Every request is verified with the X-Razorpay-Signature HMAC before
- * any database write occurs.
- */
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import mongoose from "mongoose";
@@ -50,7 +35,12 @@ export async function POST(req: NextRequest) {
     .update(rawBody)
     .digest("hex");
 
-  if (expectedSignature !== signature) {
+  const sigBuf = Buffer.from(signature, "utf8");
+  const expectedBuf = Buffer.from(expectedSignature, "utf8");
+  if (
+    sigBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(sigBuf, expectedBuf)
+  ) {
     console.warn("Razorpay webhook signature mismatch");
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
@@ -63,8 +53,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  const eventType: string | undefined = event?.event;
+
+  if (eventType === "payment.failed") {
+    const failedOrderId: string | undefined =
+      event.payload?.payment?.entity?.order_id;
+    if (failedOrderId) {
+      try {
+        await connectDb();
+        await Order.findOneAndUpdate(
+          { razorpay_order_id: failedOrderId, paymentStatus: "pending" },
+          { $set: { paymentStatus: "failed" } }
+        );
+      } catch (err: any) {
+        console.error("Webhook payment.failed update error:", err);
+        return NextResponse.json({ received: true, error: err.message });
+      }
+    }
+    return NextResponse.json({ received: true });
+  }
+
   // Only handle payment.captured — ignore all other events gracefully
-  if (event?.event !== "payment.captured") {
+  if (eventType !== "payment.captured") {
     return NextResponse.json({ received: true });
   }
 

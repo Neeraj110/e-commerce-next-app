@@ -8,9 +8,12 @@ const publicRoutes = [
   "/login",
   "/register",
   "/product",
+  "/robots.txt",
+  "/sitemap.xml",
   "/api/auth",
   "/api/products",
-  "/api/chatbot",   
+  "/api/chatbot",
+  "/api/payments/webhook",
 ];
 
 // Define admin-only routes
@@ -68,6 +71,7 @@ export default withAuth(
             "/api/products",
             "/api/auth",
             "/api/chatbot",
+            "/api/payments/webhook",
           ];
           if (publicApiRoutes.some((route) => pathname.startsWith(route))) {
             return true;
@@ -96,7 +100,7 @@ export const config = {
     // All API routes
     "/api/:path*",
 
-    // Catch-all, excluding static assets and public product pages
-    "/((?!product|_next/static|_next/image|favicon.ico).*)",
+    // Catch-all, excluding static assets, SEO files, and public product pages
+    "/((?!product|robots\\.txt|sitemap\\.xml|_next/static|_next/image|favicon.ico).*)",
   ],
 };

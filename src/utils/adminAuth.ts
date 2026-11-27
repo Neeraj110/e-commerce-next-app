@@ -16,7 +16,9 @@ export async function adminAuthMiddleware(req: NextRequest) {
       );
     }
 
-    const user = await User.findOne({ email: session.user.email });
+    const user = await User.findOne({ email: session.user.email })
+      .select("role")
+      .lean();
 
     if (!user || user.role !== "admin") {
       return NextResponse.json(

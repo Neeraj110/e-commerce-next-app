@@ -9,6 +9,7 @@ import {
   generateCacheKey,
   invalidateCache,
 } from "@/lib/cache";
+import { productSchema } from "@/lib/validations";
 
 export async function GET(req: NextRequest) {
   try {
@@ -25,8 +26,11 @@ export async function GET(req: NextRequest) {
     }
 
     const searchParams = req.nextUrl.searchParams;
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "12", 12);
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(
+      50,
+      Math.max(1, parseInt(searchParams.get("limit") || "12", 10) || 12)
+    );
     const category = searchParams.get("category");
     const search = searchParams.get("search");
     const price = searchParams.get("price");
@@ -94,16 +98,24 @@ export async function POST(req: NextRequest) {
 
     const imageFiles: File[] = formData.getAll("images") as File[];
 
-    if (
-      !title ||
-      !price ||
-      !description ||
-      !categories ||
-      !stock ||
-      !imageFiles
-    ) {
+    const parsed = productSchema.safeParse({
+      title,
+      price,
+      description,
+      categories,
+      stock,
+    });
+
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Please fill all the fields" },
+        { error: parsed.error.flatten().fieldErrors },
+        { status: 400 }
+      );
+    }
+
+    if (!imageFiles || imageFiles.length === 0) {
+      return NextResponse.json(
+        { error: "At least one product image is required" },
         { status: 400 }
       );
     }

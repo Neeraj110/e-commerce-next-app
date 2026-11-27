@@ -10,7 +10,6 @@ import { toast } from "sonner";
 import { AlertCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import dynamic from "next/dynamic";
-const EmtyCart = dynamic(() => import("@/components/EmtyCart"));
 import { SHIPPING_METHODS, PAYMENT_METHODS } from "@/lib/Constants";
 import { Address } from "@/types";
 import { clearCart } from "@/redux/slices/cartSlice";
@@ -22,10 +21,9 @@ import {
 } from "@/redux/fetchApi/paymentApi";
 import { useAddAddressMutation } from "@/redux/fetchApi/userApi";
 import { useCreateOrderMutation } from "@/redux/fetchApi/orderApi";
-import { useRemoveCartMutation } from "@/redux/fetchApi/cartApi";
-
 import { Skeleton } from "@/components/ui/skeleton";
 
+const EmtyCart = dynamic(() => import("@/components/EmtyCart"));
 const ContactInformation = dynamic(() => import("@/components/ContactInformation").then((mod) => mod.ContactInformation), {
   loading: () => <Skeleton className="h-40 w-full rounded-xl" />,
 });
@@ -68,8 +66,6 @@ export default function CheckoutPage() {
     useAddAddressMutation();
   const [createOrder, { isLoading: isCreateOrderLoading }] =
     useCreateOrderMutation();
-  const [removeCart, { isLoading: isDeleteCartLoading }] =
-    useRemoveCartMutation();
 
   const [isLoading, setIsLoading] = useState(false);
   const [discountCode, setDiscountCode] = useState("");
@@ -174,7 +170,9 @@ export default function CheckoutPage() {
 
       return true;
     } catch (error: any) {
-      setError(error.message || "Failed to save address");
+      const msg = error?.data?.error || error?.message || "Failed to save address";
+      setError(msg);
+      toast.error(msg);
       return false;
     }
   };
@@ -185,7 +183,10 @@ export default function CheckoutPage() {
       setError("");
 
       const addressSuccess = await saveAddress();
-      if (!addressSuccess) return;
+      if (!addressSuccess) {
+        setIsLoading(false);
+        return;
+      }
 
       const orderItems = cart.items.map((item: any) => ({
         product: item.product._id,
@@ -206,6 +207,14 @@ export default function CheckoutPage() {
       const orderResult = await createPayment({ orderId: orderData._id }).unwrap();
       const { order_id, amount } = orderResult;
 
+      if (typeof window === "undefined" || !window.Razorpay) {
+        const msg = "Payment gateway failed to load. Please refresh and try again.";
+        setError(msg);
+        toast.error(msg);
+        setIsLoading(false);
+        return;
+      }
+
       const options = {
         key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         amount: amount,
@@ -222,17 +231,23 @@ export default function CheckoutPage() {
               order_id: orderData._id,
             }).unwrap();
 
-            try {
-              await removeCart({}).unwrap();
-            } catch {
-              // Cart already cleared by backend order creation
-            }
+            // Backend /api/payments/verify already deletes the cart in DB & Redis
             dispatch(clearCart());
+            toast.success("Payment verified! Order confirmed.");
             router.push(`/orders/confirmation?id=${orderData._id}`);
           } catch (error: any) {
-            setError(error.message || "Payment verification failed");
+            const msg =
+              error?.data?.error || error?.message || "Payment verification failed";
+            setError(msg);
+            toast.error(msg);
             setIsLoading(false);
           }
+        },
+        modal: {
+          ondismiss: () => {
+            setIsLoading(false);
+            toast.info("Payment cancelled");
+          },
         },
         prefill: {
           name: name,
@@ -244,10 +259,19 @@ export default function CheckoutPage() {
       };
 
       const paymentObject = new window.Razorpay(options);
+      paymentObject.on("payment.failed", (response: any) => {
+        const msg =
+          response?.error?.description || "Payment failed. Please try again.";
+        setError(msg);
+        toast.error(msg);
+        setIsLoading(false);
+      });
       paymentObject.open();
     } catch (error: any) {
-      setError(error.message || "Payment processing failed");
-    } finally {
+      const msg =
+        error?.data?.error || error?.message || "Payment processing failed";
+      setError(msg);
+      toast.error(msg);
       setIsLoading(false);
     }
   };
@@ -277,18 +301,18 @@ export default function CheckoutPage() {
 
       if (result.error) {
         setError(result.error);
+        toast.error(result.error);
         return;
       }
 
-      try {
-        await removeCart({}).unwrap();
-      } catch {
-        // Cart already cleared by backend order creation
-      }
+      // Backend /api/payments/cod already deletes the cart in DB & Redis
       dispatch(clearCart());
+      toast.success("Order placed successfully!");
       router.push(`/orders/confirmation?id=${result.order._id}`);
     } catch (error: any) {
-      setError(error.message || "Failed to place order");
+      const msg = error?.data?.error || error?.message || "Failed to place order";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }
@@ -297,11 +321,15 @@ export default function CheckoutPage() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email) {
-      setError("Email is required");
+      const msg = "Email is required";
+      setError(msg);
+      toast.error(msg);
       return;
     }
     if (useExistingAddress && !selectedAddressId) {
-      setError("Please select a saved address");
+      const msg = "Please select a saved address";
+      setError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -312,7 +340,9 @@ export default function CheckoutPage() {
         !addressData.state ||
         !addressData.zipCode)
     ) {
-      setError("Please fill all address fields");
+      const msg = "Please fill all address fields";
+      setError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -391,19 +421,9 @@ export default function CheckoutPage() {
               type="submit"
               size="lg"
               className="w-full"
-              disabled={
-                isLoading ||
-                isCreatePaymentLoading ||
-                isVerifyPaymentLoading ||
-                isPlaceCodOrderLoading ||
-                isAddAddressLoading
-              }
+              disabled={isProcessingOrder}
             >
-              {isLoading ||
-              isCreatePaymentLoading ||
-              isVerifyPaymentLoading ||
-              isPlaceCodOrderLoading ||
-              isAddAddressLoading ? (
+              {isProcessingOrder ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Processing...

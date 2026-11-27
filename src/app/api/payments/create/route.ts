@@ -5,17 +5,18 @@ import { getServerSession } from "next-auth";
 import authOptions from "@/lib/authOption";
 import connectDb from "@/config/connectDb";
 import Order from "@/models/order.model";
+import Product from "@/models/product.model";
 import User from "@/models/user.model";
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID!,
-  key_secret: process.env.RAZORPAY_SECRET!,
-});
-
-if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_SECRET) {
-  throw new Error(
-    "Please define RAZORPAY_KEY_ID and RAZORPAY_SECRET in your .env.local file"
-  );
+function getRazorpayClient() {
+  const key_id = process.env.RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_SECRET;
+  if (!key_id || !key_secret) {
+    throw new Error(
+      "Please define RAZORPAY_KEY_ID and RAZORPAY_SECRET in your .env file"
+    );
+  }
+  return new Razorpay({ key_id, key_secret });
 }
 
 export async function POST(req: NextRequest) {
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
       user: user._id,
       paymentMethod: "razorpay",
       paymentStatus: "pending",
-    }).select("_id totalAmount razorpay_order_id");
+    }).select("_id totalAmount razorpay_order_id items");
 
     if (!orderDoc) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -61,6 +62,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Verify stock availability before charging the user
+    const productIds = orderDoc.items.map((item) => item.product);
+    const products = await Product.find({ _id: { $in: productIds } })
+      .select("_id title stock")
+      .lean();
+    const productMap = new Map(
+      products.map((p) => [String(p._id), p])
+    );
+
+    for (const item of orderDoc.items) {
+      const product = productMap.get(String(item.product));
+      if (!product || product.stock < item.quantity) {
+        return NextResponse.json(
+          {
+            error: product
+              ? `Insufficient stock for ${product.title}`
+              : "One or more products are no longer available",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const amountInPaise = Math.round(Number(orderDoc.totalAmount) * 100);
 
     const options = {
@@ -69,10 +93,14 @@ export async function POST(req: NextRequest) {
       receipt: `receipt_${Date.now()}`,
     };
 
+    const razorpay = getRazorpayClient();
     const order = await razorpay.orders.create(options);
 
     await Order.findByIdAndUpdate(orderDoc._id, {
-      $set: { razorpay_order_id: order.id },
+      $set: {
+        razorpay_order_id: order.id,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000), //
+      },
     });
 
     return NextResponse.json({

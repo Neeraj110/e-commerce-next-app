@@ -6,7 +6,7 @@ import authOptions from "@/lib/authOption";
 import Product from "@/models/product.model";
 import { isValidObjectId } from "mongoose";
 import User from "@/models/user.model";
-import { setCache, getCache, invalidateCache } from "@/lib/cache";
+import { setCache, getCache, deleteCache } from "@/lib/cache";
 
 export async function GET(req: NextRequest) {
   try {
@@ -52,16 +52,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    await connectDb();
     const session = await getServerSession(authOptions);
 
-    if (!session) {
+    if (!session?.user?.email) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
-
-    const user = await User.findOne({ email: session.user.email });
-
-    if (!user) {
-      return NextResponse.json({ message: "User not found" }, { status: 404 });
     }
 
     const { productId, quantity } = await request.json();
@@ -73,11 +68,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await connectDb();
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return NextResponse.json(
+        { message: "Quantity must be a positive integer" },
+        { status: 400 }
+      );
+    }
+
+    const [user, product] = await Promise.all([
+      User.findOne({ email: session.user.email }).select("_id").lean(),
+      Product.findById(productId).select("_id stock").lean(),
+    ]);
+
+    if (!user) {
+      return NextResponse.json({ message: "User not found" }, { status: 404 });
+    }
+
+    if (!product) {
+      return NextResponse.json(
+        { message: "Product not found" },
+        { status: 404 }
+      );
+    }
 
     let cart = await Cart.findOne({ user: user._id });
 
     if (!cart) {
+      if (quantity > product.stock) {
+        return NextResponse.json(
+          { message: `Only ${product.stock} items in stock` },
+          { status: 400 }
+        );
+      }
       cart = await Cart.create({
         user: user._id,
         items: [{ product: productId, quantity }],
@@ -86,9 +108,19 @@ export async function POST(request: NextRequest) {
       const existingItem = cart.items.find(
         (item) => item.product.toString() === productId
       );
+      const newQuantity = existingItem
+        ? existingItem.quantity + quantity
+        : quantity;
+
+      if (newQuantity > product.stock) {
+        return NextResponse.json(
+          { message: `Only ${product.stock} items in stock` },
+          { status: 400 }
+        );
+      }
 
       if (existingItem) {
-        existingItem.quantity += quantity;
+        existingItem.quantity = newQuantity;
       } else {
         cart.items.push({ product: productId, quantity });
       }
@@ -97,7 +129,7 @@ export async function POST(request: NextRequest) {
     }
 
     const cacheKey = `cart_${user._id}`;
-    await invalidateCache(cacheKey);
+    await deleteCache(cacheKey);
 
     await cart.populate("items.product", "title price images stock");
     return NextResponse.json({
@@ -162,7 +194,7 @@ export async function PATCH(req: NextRequest) {
     await cart.save();
 
     const cacheKey = `cart_${user?._id}`;
-    await invalidateCache(cacheKey);
+    await deleteCache(cacheKey);
 
     return NextResponse.json(
       { cart, message: `Item quantity updated to ${quantity}` },
